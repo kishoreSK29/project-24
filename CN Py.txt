@@ -1,0 +1,310 @@
+Computer Networks
+Mid Term Lab – Python Code Booklet
+All 10 programs from the CN Mid Term Lab syllabus with full working Python code.
+1. Socket Programming – Client-Server using UDP
+UDP is connectionless. Server waits for datagrams; client sends messages directly.
+Server Code
+# udp_server.py
+import socket
+server = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+server.bind(("0.0.0.0", 9999))
+print("[SERVER] Listening on UDP port 9999...")
+while True:
+ data, addr = server.recvfrom(1024)
+ print(f"[SERVER] Received from {addr}: {data.decode()}")
+ server.sendto(b"ACK: " + data, addr)
+Client Code
+# udp_client.py
+import socket
+client = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+server_addr = ("127.0.0.1", 9999)
+while True:
+ msg = input("Enter message: ")
+ client.sendto(msg.encode(), server_addr)
+ reply, _ = client.recvfrom(1024)
+ print(f"[CLIENT] Server replied: {reply.decode()}")
+2. CHAT Application
+Multi-client TCP chat using threading. Each connected client gets its own thread.
+Server Code
+# chat_server.py
+import socket, threading
+clients = []
+def handle_client(conn, addr):
+ while True:
+ try:
+ msg = conn.recv(1024)
+ if not msg:
+ break
+ print(f"[{addr}] {msg.decode()}")
+ for c in clients:
+ if c != conn:
+ c.send(f"[{addr}]: {msg.decode()}".encode())
+ except:
+ break
+ clients.remove(conn)
+ conn.close()
+server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+server.bind(("0.0.0.0", 8888))
+server.listen(5)
+print("[CHAT SERVER] Waiting for clients...")
+while True:
+ conn, addr = server.accept()
+ clients.append(conn)
+ threading.Thread(target=handle_client, args=(conn, addr), daemon=True).start()
+Client Code
+# chat_client.py
+import socket, threading
+def receive(sock):
+ while True:
+ try:
+ print(sock.recv(1024).decode())
+ except:
+ break
+client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+client.connect(("127.0.0.1", 8888))
+threading.Thread(target=receive, args=(client,), daemon=True).start()
+while True:
+ msg = input()
+ client.send(msg.encode())
+3. Client-Server Comm using Secure Cryptography (AES)
+Uses AES-CBC encryption (pycryptodome). Server decrypts received ciphertext.
+Server Code
+# secure_server.py
+import socket
+from Crypto.Cipher import AES
+from Crypto.Util.Padding import unpad
+KEY = b"0123456789abcdef" # 16-byte key
+server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+server.bind(("0.0.0.0", 7777))
+server.listen(1)
+print("[SECURE SERVER] Waiting...")
+conn, _ = server.accept()
+iv = conn.recv(16)
+data = conn.recv(1024)
+cipher = AES.new(KEY, AES.MODE_CBC, iv)
+plain = unpad(cipher.decrypt(data), AES.block_size)
+print(f"[SERVER] Decrypted: {plain.decode()}")
+conn.close()
+Client Code
+# secure_client.py
+import socket
+from Crypto.Cipher import AES
+from Crypto.Util.Padding import pad
+import os
+KEY = b"0123456789abcdef"
+client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+client.connect(("127.0.0.1", 7777))
+msg = input("Message to encrypt & send: ").encode()
+iv = os.urandom(16)
+cipher = AES.new(KEY, AES.MODE_CBC, iv)
+enc = cipher.encrypt(pad(msg, AES.block_size))
+client.send(iv + enc)
+print("[CLIENT] Encrypted message sent.")
+client.close()
+4. Flow Control – Go-Back-N
+Sliding window protocol. Sender retransmits from lost frame if NAK received.
+Server / Main Program
+# go_back_n.py (simulates sender & receiver)
+import random
+WINDOW = 4
+TOTAL = 10
+def sender(window, total):
+ base, next_seq = 0, 0
+ acked = [False] * total
+ print(f"\nGo-Back-N | Window={window}, Frames={total}")
+ print("-" * 40)
+ while base < total:
+ # Send window
+ while next_seq < base + window and next_seq < total:
+ print(f" Sending frame {next_seq}")
+ next_seq += 1
+ # Simulate ACK/NAK for base frame
+ if random.random() < 0.8: # 80% success
+ print(f" ACK received for frame {base}")
+ acked[base] = True
+ base += 1
+ else:
+ print(f" NAK/Timeout for frame {base} -> retransmit from {base}")
+ next_seq = base # go back
+ print("\nAll frames transmitted successfully!")
+sender(WINDOW, TOTAL)
+5. Selective Repeat
+Each frame acknowledged individually; only lost frames are retransmitted.
+Server / Main Program
+# selective_repeat.py
+import random
+WINDOW = 4
+TOTAL = 10
+def selective_repeat(window, total):
+ acked = [False] * total
+ sent = [False] * total
+ base = 0
+ print(f"\nSelective Repeat | Window={window}, Frames={total}")
+ print("-" * 45)
+ while base < total:
+ # Send all un-acked frames in window
+ for i in range(base, min(base + window, total)):
+ if not acked[i]:
+ print(f" Sending frame {i}")
+ sent[i] = True
+ # Simulate ACKs randomly
+ for i in range(base, min(base + window, total)):
+ if sent[i] and not acked[i]:
+ if random.random() < 0.8:
+ acked[i] = True
+ print(f" ACK for frame {i}")
+ else:
+ print(f" Frame {i} lost, will retry")
+ while base < total and acked[base]:
+ base += 1
+ print("\nAll frames delivered!")
+selective_repeat(WINDOW, TOTAL)
+6. IP Address Conversion (Binary <-> Decimal)
+Convert dotted-decimal IPv4 to binary and vice-versa.
+Server / Main Program
+# ip_conversion.py
+def decimal_to_binary(ip):
+ parts = ip.strip().split(".")
+ if len(parts) != 4:
+ return "Invalid IP"
+ return ".".join(f"{int(p):08b}" for p in parts)
+def binary_to_decimal(ip_bin):
+ parts = ip_bin.strip().split(".")
+ if len(parts) != 4:
+ return "Invalid binary IP"
+ return ".".join(str(int(p, 2)) for p in parts)
+print("IP Address Conversion Tool")
+print("-" * 35)
+# Decimal -> Binary
+ip = input("Enter IP (decimal, e.g. 192.168.1.1): ")
+print(f"Binary : {decimal_to_binary(ip)}")
+# Binary -> Decimal
+ip_b = input("Enter IP (binary octets, e.g. 11000000.10101000.00000001.00000001): ")
+print(f"Decimal: {binary_to_decimal(ip_b)}")
+7. Construct Subnetting for a Given Scenario
+Calculate Network Address, Broadcast, Host Range, and Subnet Mask.
+Server / Main Program
+# subnetting.py
+import ipaddress
+def subnet_info(cidr):
+ net = ipaddress.IPv4Network(cidr, strict=False)
+ hosts = list(net.hosts())
+ print(f"\nSubnet : {net}")
+ print(f"Network Addr: {net.network_address}")
+ print(f"Subnet Mask : {net.netmask}")
+ print(f"Broadcast : {net.broadcast_address}")
+ print(f"First Host : {hosts[0] if hosts else 'N/A'}")
+ print(f"Last Host : {hosts[-1] if hosts else 'N/A'}")
+ print(f"Total Hosts : {net.num_addresses - 2}")
+cidr = input("Enter CIDR (e.g. 192.168.10.0/26): ")
+subnet_info(cidr)
+8. Find FA, LA, NA for Given IP Address / Mask
+FA = First Address, LA = Last Address, NA = Network Address.
+Server / Main Program
+# fa_la_na.py
+import ipaddress
+def find_fa_la_na(ip_with_mask):
+ # Accepts "192.168.1.50/28" or "192.168.1.50 255.255.255.240"
+ try:
+ if "/" in ip_with_mask:
+ net = ipaddress.IPv4Network(ip_with_mask, strict=False)
+ else:
+ ip, mask = ip_with_mask.split()
+ prefix = sum(bin(int(x)).count("1") for x in mask.split("."))
+ net = ipaddress.IPv4Network(f"{ip}/{prefix}", strict=False)
+ hosts = list(net.hosts())
+ print(f"\nNetwork Address (NA) : {net.network_address}")
+ print(f"First Address (FA) : {hosts[0] if hosts else 'N/A'}")
+ print(f"Last Address (LA) : {hosts[-1] if hosts else 'N/A'}")
+ print(f"Broadcast : {net.broadcast_address}")
+ print(f"Subnet Mask : {net.netmask}")
+ print(f"CIDR Notation : /{net.prefixlen}")
+ except Exception as e:
+ print(f"Error: {e}")
+entry = input("Enter IP/mask (e.g. 10.0.0.100/29): ")
+find_fa_la_na(entry)
+9. Distance Vector Routing (Bellman-Ford)
+Each router shares its table with neighbours; tables converge iteratively.
+Server / Main Program
+# distance_vector.py
+INF = float("inf")
+def distance_vector(graph):
+ n = len(graph)
+ dist = [row[:] for row in graph] # copy cost matrix
+ via = [[j if graph[i][j] < INF else -1 for j in range(n)] for i in range(n)]
+ print("Initial Routing Tables:")
+ for i in range(n):
+ print(f" Router {i}: {dist[i]}")
+ changed = True
+ iteration = 0
+ while changed:
+ changed = False
+ iteration += 1
+ for i in range(n):
+ for k in range(n):
+ if dist[i][k] == INF:
+ continue
+ for j in range(n):
+ if dist[i][k] + dist[k][j] < dist[i][j]:
+ dist[i][j] = dist[i][k] + dist[k][j]
+ via[i][j] = k
+ changed = True
+ print(f"\nAfter iteration {iteration}:")
+ for i in range(n):
+ print(f" Router {i}: {dist[i]}")
+ print("\nFinal Distance Table (converged):")
+ for i in range(n):
+ print(f" Router {i}: {dist[i]}")
+# Example: 4 routers
+I = INF
+cost = [
+ [0, 1, I, 7],
+ [1, 0, 1, I],
+ [I, 1, 0, 2],
+ [7, I, 2, 0],
+]
+distance_vector(cost)
+10. Link State Routing (Dijkstra's Algorithm)
+Each router has full topology; computes shortest path via Dijkstra.
+Server / Main Program
+# link_state.py
+import heapq
+INF = float("inf")
+def dijkstra(graph, src):
+ n = len(graph)
+ dist = [INF] * n
+ prev = [-1] * n
+ dist[src] = 0
+ pq = [(0, src)]
+ while pq:
+ d, u = heapq.heappop(pq)
+ if d > dist[u]:
+ continue
+ for v in range(n):
+ if graph[u][v] > 0:
+ nd = dist[u] + graph[u][v]
+ if nd < dist[v]:
+ dist[v] = nd
+ prev[v] = u
+ heapq.heappush(pq, (nd, v))
+ return dist, prev
+def get_path(prev, dst):
+ path = []
+ while dst != -1:
+ path.append(dst)
+ dst = prev[dst]
+ return path[::-1]
+# Example topology (0-indexed routers, 0 = no edge)
+graph = [
+ [0, 2, 0, 1, 0],
+ [2, 0, 3, 0, 0],
+ [0, 3, 0, 1, 5],
+ [1, 0, 1, 0, 4],
+ [0, 0, 5, 4, 0],
+]
+src = int(input("Source router (0-4): "))
+dist, prev = dijkstra(graph, src)
+print(f"\nShortest paths from Router {src}:")
+for i in range(len(graph)):
+ path = get_path(prev, i)
+ print(f" -> Router {i} | Cost: {dist[i]} | Path: {' -> '.join(map(str, path))}")
