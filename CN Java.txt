@@ -912,3 +912,259 @@ To 0 cost = 0
 To 1 cost = 1
 To 2 cost = 3
 To 3 cost = 6
+
+
+ChecksumSender.java
+import java.net.*;
+import java.util.Scanner;
+public class ChecksumSender {
+ public static void main(String[] args) throws Exception {
+ System.out.println("---KISHORE KUMAR S - 25MCS0088---");
+ DatagramSocket socket = new DatagramSocket();
+ InetAddress ipAddress = InetAddress.getByName("localhost");
+ int portNumber = 25073;
+ Scanner scanner = new Scanner(System.in);
+ System.out.println("--- Checksum Sender ---");
+ System.out.print("Enter two 8-bit binary segments (e.g., 10101010 00001111): ");
+ String inputData = scanner.nextLine();
+ String[] segments = inputData.split(" ");
+ String checksum = generateChecksum(segments);
+ String packetData = inputData + " " + checksum;
+ byte[] sendBuffer = packetData.getBytes();
+ DatagramPacket packet = new DatagramPacket(sendBuffer, sendBuffer.length, ipAddress,
+portNumber);
+ socket.send(packet);
+ System.out.println("Generated Checksum: " + checksum);
+ System.out.println("Data Sent: " + packetData);
+ socket.close();
+ scanner.close();
+ }
+ public static String generateChecksum(String[] segments) {
+ int total = 0;
+ for (String segment : segments) {
+ total += Integer.parseInt(segment, 2);
+ }
+ while (total > 255) {
+ total = (total & 255) + (total >> 8);
+ }
+ int checksumValue = (~total) & 255;
+ return String.format("%8s", Integer.toBinaryString(checksumValue)).replace(' ', '0');
+ }
+}
+Output:
+ChecksumReceiver.java
+import java.net.*;
+public class ChecksumReceiver {
+ public static void main(String[] args) throws Exception {
+ System.out.println("---KISHORE KUMAR S - 25MCS0088---");
+ int portNumber = 25073;
+ DatagramSocket socket = new DatagramSocket(portNumber);
+ byte[] buffer = new byte[1024];
+ System.out.println("Waiting for data on port " + portNumber);
+ while (true) {
+ DatagramPacket packet = new DatagramPacket(buffer, buffer.length);
+ socket.receive(packet);
+ String receivedData = new String(packet.getData()).trim();
+ System.out.println("Received: " + receivedData);
+ String[] segments = receivedData.split(" ");
+ if (validate(segments)) {
+ System.out.println("Result: Success! No errors detected.");
+ } else {
+ System.out.println("Result: Error! Data is corrupted.");
+ }
+ System.out.println("--------------------------------");
+ }
+ }
+ public static boolean validate(String[] segments) {
+ int total = 0;
+ for (String segment : segments) {
+ total += Integer.parseInt(segment, 2);
+ }
+ while (total > 255) {
+ total = (total & 255) + (total >> 8);
+ }
+ return total == 255;
+ }
+}
+
+CRC.java
+public class CRC {
+ public static String performCRC(String data, String generator) {
+ int length = generator.length();
+ StringBuilder temp = new StringBuilder(data);
+ for (int i = 0; i < length - 1; i++) temp.append('0');
+ char[] dataArray = temp.toString().toCharArray();
+ char[] genArray = generator.toCharArray();
+ for (int i = 0; i < data.length(); i++) {
+ if (dataArray[i] == '1') {
+ for (int j = 0; j < length; j++) {
+ dataArray[i + j] = (dataArray[i + j] == genArray[j]) ? '0' : '1'; }
+ }
+ }
+ return new String(dataArray, dataArray.length - (length - 1), length - 1);
+ }
+ public static void main(String[] args) {
+ System.out.println("---KISHORE KUMAR S - 25MCS0088---");
+ String dataBits = "1101001";
+ String generator = "1101";
+ String crc = performCRC(dataBits, generator);
+ System.out.println("Data: " + dataBits);
+ System.out.println("Generator: " + generator);
+ System.out.println("CRC: " + crc);
+ System.out.println("Transmitted Frame: " + dataBits + crc);
+ }
+}
+
+
+CSMA_CA.java
+import java.util.List;
+import java.util.Random;
+import java.util.Scanner;
+class Node {
+ String name;
+ volatile boolean transmitting = false;
+ int attempts = 0;
+ Node(String name) {
+ this.name = name;
+ }
+ void send(List<Node> medium) {
+ attempts = 0;
+ Random random = new Random();
+ while (attempts < 5) {
+ System.out.println("\n[ " + name + " ] Checking channel...");
+ boolean busy = false;
+ for (Node n : medium) {
+ if (n != this && n.transmitting) {
+ busy = true;
+ break;
+ }
+ }
+ if (busy) {
+ double delay = 1 + random.nextDouble() * (Math.pow(2, attempts) - 1);
+ System.out.printf("[ %s ] Channel Busy. Backoff: %.2f sec%n", name, delay);
+ try { Thread.sleep((long)(delay * 1000)); } catch (InterruptedException e) {}
+ attempts++;
+ } else {
+ System.out.println("[ " + name + " ] Channel Free. Waiting IFS...");
+ try { Thread.sleep(500); } catch (InterruptedException e) {}
+ transmitting = true;
+ System.out.println(">>> [ " + name + " ] Transmission Started");
+ try { Thread.sleep(3000); } catch (InterruptedException e) {}
+ System.out.println("<<< [ " + name + " ] Transmission Successful");
+ transmitting = false;
+ return;
+ }
+ }
+ System.out.println("[ " + name + " ] Transmission Failed");
+ }
+}
+public class CSMA_CA {
+ public static void main(String[] args) {
+ System.out.println("---KISHORE KUMAR S - 25MCS0088---");
+ List<Node> nodes = List.of(
+ new Node("Node-0"),
+ new Node("Node-1"),
+ new Node("Node-2")
+ );
+ System.out.println("Enter 0, 1, or 2 to send. Type exit to stop.");
+ Scanner scanner = new Scanner(System.in);
+ while (true) {
+ String input = scanner.nextLine().trim();
+ if (input.equalsIgnoreCase("exit")) break;
+ if (input.equals("0") || input.equals("1") || input.equals("2")) {
+ int index = Integer.parseInt(input);
+ Node node = nodes.get(index);
+ new Thread(() -> node.send(nodes)).start();
+ } else {
+ System.out.println("Invalid input");}}
+ scanner.close();
+ }
+}
+
+
+
+CSMA_CD.java
+import java.util.*;
+import java.util.concurrent.*;
+class Node {
+ String name;
+ volatile boolean transmitting = false;
+ Map<String, Object> state;
+ Node(String name, Map<String, Object> state) {
+ this.name = name;
+ this.state = state;
+ }
+ void transmit(List<Node> nodes, CyclicBarrier barrier) {
+ try { barrier.await(); } catch (Exception e) { return; }
+ for (Node n : nodes) {
+ if (n != this && n.transmitting) {
+ System.out.println("[ " + name + " ] Busy");
+ return;
+ }
+ }
+ System.out.println("[ " + name + " ] Start");
+ transmitting = true;
+ boolean collision = false;
+ for (int i = 0; i < 10; i++) {
+ try { Thread.sleep(100); } catch (Exception e) {}
+ for (Node n : nodes) {
+ if (n != this && n.transmitting) {
+ collision = true;
+ break;
+ }
+ }
+ if (collision || (boolean) state.get("flag")) {
+ state.put("flag", true);
+ collision = true;
+ break;
+ }
+ }
+ if (collision) {
+ System.out.println("Collision detected by " + name);
+ transmitting = false;
+ try { Thread.sleep(200); } catch (Exception e) {}
+ state.put("flag", false);
+ } else {
+ System.out.println("Success: " + name);
+ transmitting = false;
+ }
+ }
+}
+public class CSMA_CD {
+ public static void main(String[] args) {
+ System.out.println("---KISHORE KUMAR S - 25MCS0088---");
+ Map<String, Object> state = new HashMap<>();
+ state.put("flag", false);
+ List<Node> nodes = List.of(
+ new Node("Node-0", state),
+ new Node("Node-1", state),
+ new Node("Node-2", state)
+ );
+ System.out.println("Enter nodes (0 1 2) or exit");
+ Scanner sc = new Scanner(System.in);
+ while (true) {
+ String input = sc.nextLine().trim();
+ if (input.equalsIgnoreCase("exit")) break;
+ String[] parts = input.split("\\s+");
+ List<Integer> list = new ArrayList<>();
+ for (String p : parts) {
+ if (p.equals("0") || p.equals("1") || p.equals("2")) {
+ list.add(Integer.parseInt(p));
+ }
+ }
+ if (list.isEmpty()) continue;
+ CyclicBarrier barrier = new CyclicBarrier(list.size());
+ List<Thread> threads = new ArrayList<>();
+ for (int i : list) {
+ Node node = nodes.get(i);
+ Thread t = new Thread(() -> node.transmit(nodes, barrier));
+ t.start();
+ threads.add(t);
+ }
+ for (Thread t : threads) {
+ try { t.join(); } catch (Exception e) {}
+ }
+ }
+ sc.close();
+ }
+}
